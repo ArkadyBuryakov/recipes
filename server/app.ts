@@ -63,13 +63,19 @@ const handleRequest = createRequestHandler(
 
 app.all("*", async (c) => {
   const context = new RouterContextProvider();
+  const refreshed = new Headers();
   context.set(appContext, {
     services,
-    principal: await sessionPrincipal(c.req.raw.headers),
+    principal: await sessionPrincipal(c.req.raw.headers, refreshed),
     publicUrl: env.PUBLIC_URL,
     vapidPublicKey: env.VAPID_PUBLIC_KEY ?? null,
   });
-  return handleRequest(withPublicScheme(c.req.raw, env.PUBLIC_URL), context);
+  const res = await handleRequest(withPublicScheme(c.req.raw, env.PUBLIC_URL), context);
+  const cookies = refreshed.getSetCookie();
+  if (!cookies.length) return res;
+  const out = new Response(res.body, res);
+  for (const cookie of cookies) out.headers.append("set-cookie", cookie);
+  return out;
 });
 
 /** Startup: schema migrations, initial data migration (seeds), first admin. */

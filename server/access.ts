@@ -21,9 +21,16 @@ async function loadUser(id: string): Promise<Editor | null> {
   return asEditor(u);
 }
 
-/** Cookie session from the web UI. */
-export async function sessionPrincipal(headers: Headers): Promise<Principal | null> {
-  const session = await auth.api.getSession({ headers }).catch(() => null);
+/**
+ * Cookie session from the web UI. Sessions slide (better-auth defaults: 7-day lifetime, extended once a day
+ * on use); pass `refreshed` to collect the Set-Cookie that carries the extended expiry back to the browser,
+ * otherwise the cookie still dies 7 days after login however active the user is.
+ */
+export async function sessionPrincipal(headers: Headers, refreshed?: Headers): Promise<Principal | null> {
+  const result = await auth.api.getSession({ headers, returnHeaders: true }).catch(() => null);
+  if (refreshed)
+    for (const cookie of result?.headers.getSetCookie() ?? []) refreshed.append("set-cookie", cookie);
+  const session = result?.response;
   const editor = asEditor(session?.user as UserRow | undefined);
   return editor ? { user: editor, actor: { userId: editor.id, kind: "user", channel: "web" } } : null;
 }
