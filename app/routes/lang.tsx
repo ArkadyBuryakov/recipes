@@ -1,8 +1,9 @@
 import { isLang } from "@shared/l10n";
+import { useEffect } from "react";
 import { data, Outlet } from "react-router";
 import { Header } from "~/components/header";
 import { TimerTray } from "~/components/timers";
-import { useT } from "~/lib/i18n";
+import { rememberLang, useLang, useT } from "~/lib/i18n";
 import { useOnline } from "~/lib/pwa";
 import type { Route } from "./+types/lang";
 
@@ -14,6 +15,8 @@ export function loader({ params }: Route.LoaderArgs) {
 export default function LangLayout() {
   const online = useOnline();
   const t = useT();
+  const lang = useLang();
+  useEffect(() => rememberLang(lang), [lang]);
   return (
     <div className="flex min-h-dvh flex-col">
       <Header />

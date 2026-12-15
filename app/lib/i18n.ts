@@ -165,8 +165,18 @@ export function useT(): Dict {
   return dictionaries[useLang()];
 }
 
-/** Language from Accept-Language for routes without a /:lang prefix. */
+export const LANG_COOKIE = "lang";
+
+/** Remember the language the visitor last used, so `/` (the installed app's start URL) reopens it. */
+export function rememberLang(lang: Lang) {
+  // biome-ignore lint/suspicious/noDocumentCookie: a fixed two-letter value; cookieStore is missing on older iOS
+  document.cookie = `${LANG_COOKIE}=${lang}; path=/; max-age=31536000; samesite=lax`;
+}
+
+/** Language for routes without a /:lang prefix: the remembered one, else Accept-Language. */
 export function langFromRequest(request: Request): Lang {
+  const saved = /(?:^|;\s*)lang=([a-z]{2})/.exec(request.headers.get("cookie") ?? "")?.[1];
+  if (isLang(saved)) return saved;
   const header = request.headers.get("accept-language") ?? "";
   for (const part of header.split(",")) {
     const code = part.trim().slice(0, 2).toLowerCase();

@@ -48,7 +48,13 @@ async function startPage(request) {
   try {
     return await fetch(request);
   } catch {
-    const lang = /^en\b/i.test(self.navigator.language) ? "en" : "ru";
+    // The language last used (cookie set by the app), where the service worker can read cookies.
+    const saved = await self.cookieStore?.get("lang").catch(() => null);
+    const lang = ["ru", "en"].includes(saved?.value)
+      ? saved.value
+      : /^en\b/i.test(self.navigator.language)
+        ? "en"
+        : "ru";
     return Response.redirect(`/${lang}`, 302);
   }
 }

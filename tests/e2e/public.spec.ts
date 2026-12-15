@@ -27,6 +27,18 @@ test.describe("public cookbook", () => {
     await expect(page.getByText("1 recipe", { exact: true })).toBeVisible();
   });
 
+  test("/ reopens the language last used", async ({ page }) => {
+    await page.goto("/en");
+    await page.getByRole("link", { name: "ru", exact: true }).click();
+    await expect(page).toHaveURL(/\/ru$/);
+    await page.goto("/");
+    await expect(page).toHaveURL(/\/ru$/);
+    await page.getByRole("link", { name: "en", exact: true }).click();
+    await expect(page).toHaveURL(/\/en$/);
+    await page.goto("/");
+    await expect(page).toHaveURL(/\/en$/);
+  });
+
   test("language toggle keeps the page", async ({ page }) => {
     await page.goto("/ru/r/kombucha");
     await page.getByRole("link", { name: "en", exact: true }).click();
