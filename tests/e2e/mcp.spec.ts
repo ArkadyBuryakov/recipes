@@ -146,6 +146,14 @@ test.describe("MCP", () => {
     const history = await page.goto("/en/r/croutons/history");
     expect(history?.status()).toBe(200);
     await expect(page.getByText(/API token/).first()).toBeVisible();
+
+    // Editors can reload the recipe in place (the installed PWA has no browser reload button).
+    await page.goto("/en/r/croutons");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Croutons");
+    const renamed = { ...recipe, title: { ru: "Гренки", en: "Garlic croutons" } };
+    await callTool(baseURL!, "/mcp/editor", "update_recipe", { slug: "croutons", recipe: renamed }, token);
+    await page.getByRole("button", { name: "Reload" }).click();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Garlic croutons");
   });
 
   test("OAuth: register, login, consent, token, call tools", async ({ browser, baseURL }) => {

@@ -6,7 +6,7 @@ import { buildShoppingList, formatShoppingAmounts, inlineSubRecipes } from "@sha
 import { type RecipeData, videoEmbed } from "@shared/recipe";
 import { formatDuration } from "@shared/tokens";
 import { useMemo, useState } from "react";
-import { data, Link } from "react-router";
+import { data, Link, useRevalidator } from "react-router";
 import {
   CheckRow,
   type Checks,
@@ -248,6 +248,7 @@ export default function RecipePage({ loaderData }: Route.ComponentProps) {
   const { recipe, subRecipes, canEdit } = loaderData;
   const lang = useLang();
   const tr = useT();
+  const revalidator = useRevalidator();
   const base = recipe.servings.amount;
   const { state, setState, checks } = useChecks(recipe.slug, recipe.version, base);
   const { servings, tab } = state;
@@ -349,6 +350,19 @@ export default function RecipePage({ loaderData }: Route.ComponentProps) {
               <Link className="btn btn-ghost" to={`/${lang}/r/${recipe.slug}/history`}>
                 ↺
               </Link>
+              {/* The installed PWA has no browser reload; editors use this to see changes made over MCP. */}
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => revalidator.revalidate()}
+                disabled={revalidator.state === "loading"}
+                title={tr.reload}
+                aria-label={tr.reload}
+              >
+                <span className={revalidator.state === "loading" ? "inline-block animate-spin" : undefined}>
+                  ⟳
+                </span>
+              </button>
             </div>
           )}
 
