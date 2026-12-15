@@ -6,7 +6,7 @@ import { buildShoppingList, formatShoppingAmounts, inlineSubRecipes } from "@sha
 import { type RecipeData, videoEmbed } from "@shared/recipe";
 import { formatDuration } from "@shared/tokens";
 import { useMemo, useState } from "react";
-import { data, Link, useRevalidator } from "react-router";
+import { data, Link, useLocation, useNavigate, useRevalidator } from "react-router";
 import {
   CheckRow,
   type Checks,
@@ -249,6 +249,8 @@ export default function RecipePage({ loaderData }: Route.ComponentProps) {
   const lang = useLang();
   const tr = useT();
   const revalidator = useRevalidator();
+  const location = useLocation();
+  const navigate = useNavigate();
   const base = recipe.servings.amount;
   const { state, setState, checks } = useChecks(recipe.slug, recipe.version, base);
   const { servings, tab } = state;
@@ -276,7 +278,18 @@ export default function RecipePage({ loaderData }: Route.ComponentProps) {
     <div className="flex flex-1">
       <main className="min-w-0 flex-1 px-4 pt-4 pb-32 sm:px-6 lg:px-10">
         <article className="mx-auto max-w-[760px]">
-          <Link to={`/${lang}`} className="font-mono text-sm text-muted hover:text-ink print:hidden">
+          <Link
+            to={`/${lang}`}
+            className="font-mono text-sm text-muted hover:text-ink print:hidden"
+            onClick={(e) => {
+              // Opened from the list: go back so the search query and scroll position come back too
+              // (the installed PWA has no browser back button).
+              if ((location.state as { fromList?: boolean } | null)?.fromList) {
+                e.preventDefault();
+                navigate(-1);
+              }
+            }}
+          >
             ← {tr.allRecipes}
           </Link>
           <h1 className="mt-5 mb-3 text-[34px] leading-[1.1] sm:text-[46px]">

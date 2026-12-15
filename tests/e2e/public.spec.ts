@@ -34,6 +34,29 @@ test.describe("public cookbook", () => {
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(/Kombucha/i);
   });
 
+  test("All recipes returns to the search and scroll position it came from", async ({ page }) => {
+    await page.goto("/en");
+    await page.getByRole("searchbox").fill("a");
+    await expect(page).toHaveURL(/\/en\?q=a$/);
+    const last = page.locator("main tbody tr a").last();
+    await last.scrollIntoViewIfNeeded();
+    const title = await last.textContent();
+    const y = await page.evaluate(() => window.scrollY);
+    expect(y).toBeGreaterThan(0);
+    await last.click();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(title!);
+    await page.getByRole("link", { name: /All recipes/ }).click();
+    await expect(page).toHaveURL(/\/en\?q=a$/);
+    await expect(page.getByRole("searchbox")).toHaveValue("a");
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(y);
+  });
+
+  test("All recipes goes to the home page when the recipe was opened directly", async ({ page }) => {
+    await page.goto("/en/r/kombucha");
+    await page.getByRole("link", { name: /All recipes/ }).click();
+    await expect(page).toHaveURL(/\/en$/);
+  });
+
   test("share button shares the clean recipe link", async ({ page }) => {
     await page.addInitScript(() => {
       // biome-ignore lint/suspicious/noExplicitAny: test stub

@@ -48,7 +48,11 @@ function RecipeRow({ r, n, lang }: { r: RecipeSummary; n: number; lang: Lang }) 
       </td>
       <td className="py-3.5 pr-3">
         {/* The link covers the whole row. */}
-        <Link to={to} className="font-mono text-base font-medium after:absolute after:inset-0">
+        <Link
+          to={to}
+          state={{ fromList: true }}
+          className="font-mono text-base font-medium after:absolute after:inset-0"
+        >
           {pick(r.title, lang)}
         </Link>
         {r.status === "draft" && <span className="tag ml-2 align-middle">{t.draft}</span>}
