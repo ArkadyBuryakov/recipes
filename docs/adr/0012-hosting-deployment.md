@@ -20,6 +20,10 @@ Hetzner CAX11 (ARM64) runs Coolify. The setup is the same as `apply-crm.buryakov
   auto-deploy from git turned off. GitHub holds `vars.COOLIFY_URL`, `vars.COOLIFY_UUIDS` (both resource UUIDs,
   comma-separated) and `secrets.COOLIFY_TOKEN` (a Coolify API token with deploy permission). Without them the deploy job
   tags the images and stops with a warning.
+- **CI notifications:** a `notify` job posts to Telegram (`secrets.TELEGRAM_BOT_API_TOKEN`, `secrets.TELEGRAM_CHAT_ID`)
+  after every push run on `main`, and on failure for other branches. The chat is shared with Coolify, so each message
+  starts with "GitHub CI · ArkadyBuryakov/recipes" and shows the commit, the test/image/deploy results, the failing
+  test names (`.github/scripts/ci-failures.sh`) and a link to the run.
 - **Build:** a multi-stage `Dockerfile` on `oven/bun` (install → build → slim runtime), for `linux/arm64`, built in CI on `ubuntu-24.04-arm` with the GitHub Actions layer cache. Healthcheck at `GET /healthz` (checks the DB).
 - **DB migrations** run on container start, before the server listens. If a migration fails, the container fails and Coolify keeps the old one running.
 - **Images:** Hetzner Object Storage, Nuremberg (`nbg1`), in a private bucket. Images are served through the app at `/img/:key`, with long-lived cache headers, so the bucket never needs to be public and a proxy or CDN can cache it later.

@@ -7,6 +7,11 @@ on:
   push:
   pull_request:
 
+# bash with pipefail, so `cmd | tee log` still fails the step when cmd fails.
+defaults:
+  run:
+    shell: bash
+
 env:
   APP_IMAGE: ghcr.io/arkadyburyakov/recipes
   EXTRACTOR_IMAGE: ghcr.io/arkadyburyakov/recipes-extractor
@@ -14,6 +19,8 @@ env:
 jobs:
   test:
     runs-on: ubuntu-latest
+    outputs:
+      failures: ${{ steps.failures.outputs.text }}
     services:
       postgres:
         image: postgres:17-alpine
@@ -34,19 +41,30 @@ jobs:
           node-version: 24
       - run: bun install --frozen-lockfile
       - name: Fast checks (format, lint, typecheck, unit)
-        run: bun run check
+        id: check
+        run: bun run check 2>&1 | tee check.log
       - name: Integration tests (real Postgres)
-        run: bun run test:integration
+        id: integration
+        run: bun run test:integration 2>&1 | tee integration.log
         env:
           TEST_DATABASE_URL: postgres://recipes:recipes@localhost:5432/recipes
       - name: Create e2e database
         run: psql postgres://recipes:recipes@localhost:5432/recipes -c "create database e2e"
       - run: bunx playwright install --with-deps chromium
       - name: End-to-end tests (production build)
-        run: bun run test:e2e
+        id: e2e
+        run: bun run test:e2e 2>&1 | tee e2e.log
         env:
           CI: "true"
           TEST_DATABASE_URL: postgres://recipes:recipes@localhost:5432/e2e
+      - name: Collect failures for the Telegram report
+        id: failures
+        if: failure()
+        env:
+          CHECK: ${{ steps.check.outcome }}
+          INTEGRATION: ${{ steps.integration.outcome }}
+          E2E: ${{ steps.e2e.outcome }}
+        run: .github/scripts/ci-failures.sh > failures.txt && { echo "text<<EOF"; cat failures.txt; echo "EOF"; } >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -104,6 +122,8 @@ jobs:
     concurrency:
       group: deploy
       cancel-in-progress: false
+    outputs:
+      deployed: ${{ steps.coolify.outputs.deployed }}
     steps:
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
@@ -116,6 +136,7 @@ jobs:
           docker buildx imagetools create -t "$APP_IMAGE:main" "$APP_IMAGE:$GITHUB_SHA"
           docker buildx imagetools create -t "$EXTRACTOR_IMAGE:main" "$EXTRACTOR_IMAGE:$GITHUB_SHA"
       - name: Redeploy on Coolify
+        id: coolify
         env:
           COOLIFY_URL: ${{ vars.COOLIFY_URL }}
           COOLIFY_UUIDS: ${{ vars.COOLIFY_UUIDS }}
@@ -123,7 +144,38 @@ jobs:
         run: |
           if [ -z "$COOLIFY_URL" ] || [ -z "$COOLIFY_UUIDS" ] || [ -z "$COOLIFY_TOKEN" ]; then
             echo "::warning::COOLIFY_URL / COOLIFY_UUIDS / COOLIFY_TOKEN not set; images are tagged but nothing was deployed"
+            echo "deployed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           curl -fsS --retry 3 -H "Authorization: Bearer $COOLIFY_TOKEN" \
             "${COOLIFY_URL%/}/api/v1/deploy?uuid=${COOLIFY_UUIDS}&force=false"
+          echo "deployed=true" >> "$GITHUB_OUTPUT"
+
+  notify:
+    # One Telegram message per push run: always for main, only on failure for other branches. The chat is shared
+    # with Coolify, so every message starts with "GitHub CI" and the repository name.
+    if: >-
+      always() && github.event_name == 'push' &&
+      (github.ref == 'refs/heads/main' || contains(needs.*.result, 'failure'))
+    needs: [test, docker, deploy]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+      - name: Send to Telegram
+        env:
+          TELEGRAM_BOT_API_TOKEN: ${{ secrets.TELEGRAM_BOT_API_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+          ACTOR: ${{ github.actor }}
+          COMMIT: ${{ github.event.head_commit.message }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          TEST: ${{ needs.test.result }}
+          IMAGES: ${{ needs.docker.result }}
+          DEPLOY: ${{ needs.deploy.result }}
+          DEPLOYED: ${{ needs.deploy.outputs.deployed }}
+          FAILURES: ${{ needs.test.outputs.failures }}
+        run: python3 .github/scripts/ci-telegram.py
