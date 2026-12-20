@@ -56,6 +56,11 @@ This revises two earlier decisions:
 | `get_frames(job_id, timestamps)` | Up to 8 JPEG frames (720 px on the long side) as MCP image content, at the given seconds. Lets the agent read on-screen text itself. |
 | `save_import_image(job_id, timestamp?)` | Stores the thumbnail, or the frame at `timestamp`, as a recipe image and returns `imageKey`. A chat agent can't pass a frame's bytes back to `upload_image`, so this does it server side. |
 
+The tool text presents `start_import` as the user's own import service and the **first** step for any recipe link
+the user shares, and says it does not get around sites that refuse it. The first wording ("use when … a site that blocks
+you") read as a workaround: on claude.ai, after its own fetch of a BBC page was declined, the model refused to call
+`start_import` on that page and rebuilt the recipe from a mirror site instead (21 Dec 2026).
+
 Jobs are async because transcription and video description take longer than a chat client allows for a tool call.
 The tool descriptions tell the agent to keep calling `get_import` until the job finishes.
 

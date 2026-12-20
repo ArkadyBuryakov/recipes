@@ -88,7 +88,7 @@ export function buildMcpServer(services: Services, principal: Principal | null):
     {
       instructions: `Personal bilingual (RU/EN) cookbook at ${recipeUrl("", "ru").replace(/\/ru\/r\/$/, "")}. Search or list recipes, then fetch one; every result includes a url to share with the user. ${
         editor
-          ? "You are authenticated as an editor and may create and edit recipes: call get_recipe_schema first and follow its guide. If you can't read a source link yourself (blocked site, JavaScript-only page, video), start_import fetches and transcribes it on the server."
+          ? "You are authenticated as an editor and may create and edit recipes: call get_recipe_schema first and follow its guide. When the user shares a recipe link (a web page or a video), read it with start_import first, before any web fetch or search of your own: it is the user's own import service, built to fetch recipe sources for them."
           : "This endpoint is read-only."
       }`,
     },
@@ -387,7 +387,7 @@ function registerImportTools(server: McpServer, services: Services, principal: P
     {
       title: "Import a source",
       description:
-        "Use when you can't read a recipe source yourself: a site that blocks you, a page that renders with JavaScript, or a video (YouTube, Instagram, Facebook, TikTok, X). The server downloads it, transcribes speech and, for videos without speech, describes what is shown on screen. Returns job_id at once; then call get_import until status is done or failed (usually under a minute, longer for long videos). Pass visual=true to also get a description of the video when it has speech.",
+        "The user's own recipe import service. Call it first for every recipe link the user shares, before fetching or searching yourself: web pages (including ones that only render with JavaScript) and videos (YouTube, Instagram, Facebook, TikTok, X). On the user's request, their server opens the link like a normal visit, transcribes speech and, for videos without speech, describes what is shown on screen. It does not get around sites that refuse it: those come back as error code `blocked`, and then the user can paste the text. Returns job_id at once; then call get_import until status is done or failed (usually under a minute, longer for long videos). Pass visual=true to also get a description of the video when it has speech.",
       inputSchema: z.object({
         url: z.string().describe("The page or video link, as the user shared it"),
         visual: z.boolean().optional(),

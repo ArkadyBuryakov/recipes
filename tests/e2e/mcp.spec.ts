@@ -127,6 +127,13 @@ test.describe("MCP", () => {
     expect(names).toEqual(
       expect.arrayContaining(["start_import", "get_import", "get_frames", "save_import_image"]),
     );
+    // Framed as the user's import service and the first step for any link, not a way around blocks: claude.ai
+    // refused it as a workaround once its own fetch of a page had been declined (ADR 0016).
+    const startImport = ((body.result?.tools ?? []) as { name: string; description: string }[]).find(
+      (t) => t.name === "start_import",
+    );
+    expect(startImport?.description).toContain("Call it first for every recipe link");
+    expect(startImport?.description).not.toMatch(/blocks you/);
     const started = await callTool(
       baseURL!,
       "/mcp/editor",
