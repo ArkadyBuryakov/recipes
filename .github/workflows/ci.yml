@@ -147,7 +147,8 @@ jobs:
             echo "deployed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          curl -fsS --retry 3 -H "Authorization: Bearer $COOLIFY_TOKEN" \
+          # Coolify 4.7 accepts POST only (GET returns 405).
+          curl -fsS --retry 3 -X POST -H "Authorization: Bearer $COOLIFY_TOKEN" \
             "${COOLIFY_URL%/}/api/v1/deploy?uuid=${COOLIFY_UUIDS}&force=false"
           echo "deployed=true" >> "$GITHUB_OUTPUT"
 

@@ -13,7 +13,7 @@ Hetzner CAX11 (ARM64) runs Coolify. The setup is the same as `apply-crm.buryakov
 - **Deploy (revised Dec 2026):** GitHub Actions builds the images and Coolify only runs them, so the small VPS never
   builds. Every CI run builds both images (app and the ADR 0016 extractor) natively on arm64. A push to `main` pushes
   them to `ghcr.io/arkadyburyakov/recipes` and `…/recipes-extractor`, tagged with the commit sha. When tests **and**
-  builds pass, the `deploy` job moves the `main` tag to that sha and calls Coolify's deploy API for both resources.
+  builds pass, the `deploy` job moves the `main` tag to that sha and calls Coolify's deploy API (`POST /api/v1/deploy`) for both resources.
   Deploys are now **gated on tests**, reversing the original "CI is informational" (round-2 H3). Rolling back means
   pointing a Coolify resource at an older sha tag.
 - **Coolify setup:** two *Docker Image* resources pulling `…:main` (public packages, no registry login), with
