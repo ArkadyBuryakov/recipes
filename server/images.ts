@@ -6,6 +6,7 @@ import type { Db } from "./db/client";
 import { images } from "./db/schema";
 import { env } from "./env";
 import { DomainError } from "./errors";
+import { PRIVATE_HOST } from "./net";
 
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const MAX_EDGE = 2000;
@@ -56,9 +57,6 @@ export class MemoryImageStore implements ImageStore {
 export function createImageStore(): ImageStore {
   return env.S3_ENDPOINT ? new S3ImageStore() : new MemoryImageStore();
 }
-
-const PRIVATE_HOST =
-  /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|0\.|\[?::1\]?$|\[?f[cd]|\[?fe80)/i;
 
 export class ImageService {
   constructor(

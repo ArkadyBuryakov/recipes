@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { defineConfig, devices } from "@playwright/test";
 import webpush from "web-push";
 
@@ -40,6 +41,10 @@ export default defineConfig({
       ADMIN_NAME: "E2E Admin",
       VAPID_PUBLIC_KEY: vapid.publicKey,
       VAPID_PRIVATE_KEY: vapid.privateKey,
+      SECRETS_KEY: randomBytes(32).toString("base64"),
+      // Import key checks go nowhere (connection refused), so saving a key is deterministic and offline.
+      GROQ_BASE_URL: "http://127.0.0.1:9",
+      GEMINI_BASE_URL: "http://127.0.0.1:9",
     },
   },
 });

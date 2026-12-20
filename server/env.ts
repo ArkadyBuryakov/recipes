@@ -25,6 +25,19 @@ const schema = z
     VAPID_PUBLIC_KEY: z.string().optional(),
     VAPID_PRIVATE_KEY: z.string().optional(),
     VAPID_SUBJECT: z.string().default("mailto:admin@example.com"),
+    // Source import (ADR 0016). SECRETS_KEY encrypts per-user API keys: 32 random bytes, base64.
+    SECRETS_KEY: z
+      .string()
+      .refine((v) => Buffer.from(v, "base64").length === 32, "SECRETS_KEY must be 32 bytes, base64")
+      .optional(),
+    EXTRACTOR_URL: z
+      .url()
+      .transform((v) => v.replace(/\/$/, ""))
+      .optional(),
+    EXTRACTOR_TOKEN: z.string().min(16).optional(),
+    GEMINI_MODEL: z.string().default("gemini-flash-latest"),
+    GROQ_BASE_URL: z.url().default("https://api.groq.com/openai/v1"),
+    GEMINI_BASE_URL: z.url().default("https://generativelanguage.googleapis.com"),
   })
   .refine((e) => e.NODE_ENV !== "production" || e.BETTER_AUTH_SECRET !== DEV_SECRET, {
     message: "BETTER_AUTH_SECRET must be set in production",

@@ -9,6 +9,7 @@ import { z } from "zod";
 import { apiKeyPrincipal, oauthPrincipal, type Principal } from "./access";
 import { API_KEY_PREFIX, auth, MCP_EDITOR_RESOURCE } from "./auth";
 import { DomainError } from "./errors";
+import { MAX_FRAMES } from "./imports/service";
 import {
   EDITOR,
   PUBLIC,
@@ -87,7 +88,7 @@ export function buildMcpServer(services: Services, principal: Principal | null):
     {
       instructions: `Personal bilingual (RU/EN) cookbook at ${recipeUrl("", "ru").replace(/\/ru\/r\/$/, "")}. Search or list recipes, then fetch one; every result includes a url to share with the user. ${
         editor
-          ? "You are authenticated as an editor and may create and edit recipes: call get_recipe_schema first and follow its guide."
+          ? "You are authenticated as an editor and may create and edit recipes: call get_recipe_schema first and follow its guide. If you can't read a source link yourself (blocked site, JavaScript-only page, video), start_import fetches and transcribes it on the server."
           : "This endpoint is read-only."
       }`,
     },
@@ -370,7 +371,75 @@ export function buildMcpServer(services: Services, principal: Principal | null):
       }),
   );
 
+  registerImportTools(server, services, principal);
   return server;
+}
+
+const jobId = z.string().describe("job_id returned by start_import");
+
+/** Source import (ADR 0016): the server fetches and transcribes; the agent writes the recipe. */
+function registerImportTools(server: McpServer, services: Services, principal: Principal) {
+  const imports = services.imports;
+  const userId = principal.user.id;
+
+  server.registerTool(
+    "start_import",
+    {
+      title: "Import a source",
+      description:
+        "Use when you can't read a recipe source yourself: a site that blocks you, a page that renders with JavaScript, or a video (YouTube, Instagram, Facebook, TikTok, X). The server downloads it, transcribes speech and, for videos without speech, describes what is shown on screen. Returns job_id at once; then call get_import until status is done or failed (usually under a minute, longer for long videos). Pass visual=true to also get a description of the video when it has speech.",
+      inputSchema: z.object({
+        url: z.string().describe("The page or video link, as the user shared it"),
+        visual: z.boolean().optional(),
+      }),
+    },
+    ({ url, visual }) =>
+      guarded(async () => json(await imports.start(userId, url, visual === undefined ? {} : { visual }))),
+  );
+
+  server.registerTool(
+    "get_import",
+    {
+      title: "Import status and result",
+      description:
+        "Waits up to wait_seconds (default 30, max 45) for an import to finish. While status is queued or running, call it again. When done, `result` holds the raw material: page text and schema.org Recipe JSON-LD for web pages; caption, transcript (with timestamps) and `visual` (what the video shows) for videos; `notes` explains anything skipped. Prefer the caption's amounts over speech when they differ, and mark guesses. Then write the recipe with get_recipe_schema and create_recipe, with source.url set to result.source.url; save_import_image gives a cover image. On failed, tell the user error.message.",
+      inputSchema: z.object({ job_id: jobId, wait_seconds: z.number().int().min(0).max(45).optional() }),
+      annotations: { readOnlyHint: true },
+    },
+    ({ job_id, wait_seconds = 30 }) =>
+      guarded(async () => json(await imports.get(userId, job_id, wait_seconds))),
+  );
+
+  server.registerTool(
+    "get_frames",
+    {
+      title: "Video frames",
+      description: `Up to ${MAX_FRAMES} frames of an imported video as images, at the given seconds (result.frameTimestamps suggests scene changes). Use them to read on-screen text such as ingredient amounts.`,
+      inputSchema: z.object({ job_id: jobId, timestamps: z.array(z.number().min(0)).min(1).max(MAX_FRAMES) }),
+      annotations: { readOnlyHint: true },
+    },
+    ({ job_id, timestamps }) =>
+      guarded(async () => {
+        const frames = await imports.frames(userId, job_id, timestamps);
+        return {
+          content: frames.flatMap((f) => [
+            { type: "text" as const, text: `${f.t}s` },
+            { type: "image" as const, data: f.base64, mimeType: "image/jpeg" },
+          ]),
+        };
+      }),
+  );
+
+  server.registerTool(
+    "save_import_image",
+    {
+      title: "Save an image from an import",
+      description:
+        "Stores the import's thumbnail, or the video frame at `timestamp` seconds, as a recipe image. Returns imageKey for recipe.cover.imageKey or source.imageKey.",
+      inputSchema: z.object({ job_id: jobId, timestamp: z.number().min(0).optional() }),
+    },
+    ({ job_id, timestamp }) => guarded(async () => json(await imports.saveImage(userId, job_id, timestamp))),
+  );
 }
 
 /** Fetch handlers for /mcp (public) and /mcp/editor (OAuth or API token). */

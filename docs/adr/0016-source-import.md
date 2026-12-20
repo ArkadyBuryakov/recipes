@@ -54,6 +54,7 @@ This revises two earlier decisions:
 | `start_import(url, visual?)` | `{ job_id }`. Queues a job and returns immediately. If the same user imported the same canonical URL in the last 24 h, returns that job. |
 | `get_import(job_id, wait_seconds?)` | Waits up to `wait_seconds` (max 45, default 30) for the job to finish, then returns `status` (`queued` \| `running` \| `done` \| `failed`), `stage`, and on `done` the result below. On `failed`, an error `code` and a message written for the user. |
 | `get_frames(job_id, timestamps)` | Up to 8 JPEG frames (720 px on the long side) as MCP image content, at the given seconds. Lets the agent read on-screen text itself. |
+| `save_import_image(job_id, timestamp?)` | Stores the thumbnail, or the frame at `timestamp`, as a recipe image and returns `imageKey`. A chat agent can't pass a frame's bytes back to `upload_image`, so this does it server side. |
 
 Jobs are async because transcription and video description take longer than a chat client allows for a tool call.
 The tool descriptions tell the agent to keep calling `get_import` until the job finishes.
@@ -66,42 +67,51 @@ The tool descriptions tell the agent to keep calling `get_import` until the job 
 - `transcript`: language, text, and segments with start/end seconds.
 - `visual`: Gemini's description of the video: on-screen text (with timestamps), the ingredients and amounts shown,
   and the actions in order. It describes what is shown and does not write a recipe.
-- `thumbnail_url` and suggested `frame_timestamps` (scene changes), for `get_frames` and `upload_image`.
+- `thumbnail` (whether there is one, for `save_import_image`) and suggested `frameTimestamps`, evenly spaced, for
+  `get_frames`.
 - `notes`: what was skipped and why (e.g. "no Groq key: no transcript").
 
 ### Pipeline
 
 1. **Classify** the URL (same detection as ADR 0009) and resolve short links.
 2. **Web page:** plain fetch first. If the response has a `Recipe` JSON-LD or enough readable text, use it. Otherwise
-   render it in headless Chromium (one tab, 20 s budget, no persistent profile) and extract again.
+   render it in headless Chromium (one tab, 20 s budget, no persistent profile, images/media/fonts not loaded) and
+   extract again. A site that **refuses** the server (HTTP 401/403/429/451/503) is not retried in a browser and no
+   fingerprint tricks are used: the job fails with `blocked`, and the agent asks the user to paste the text. The
+   browser is only for pages that load but are empty until JavaScript runs.
 3. **Video** (YouTube, Instagram, Facebook, TikTok, X): `yt-dlp -J` for metadata and caption; for Instagram, the embed
-   page's caption if yt-dlp gives none. Download the smallest stream that has audio (max 20 min, 200 MB) and the
-   thumbnail.
-4. **Transcribe** (Groq key set): ffmpeg to Opus, 32 kbps mono (~2 h fits in 25 MB), then `whisper-large-v3-turbo` with
+   page's caption if yt-dlp gives none. Download H.264 at up to 720 px on the short side (max 20 min, 200 MB) and the
+   thumbnail. H.264 matters: platforms otherwise serve AV1 at full size (1440×2560 for a reel), which took 3× the CPU
+   to decode for frames.
+4. **Transcribe** (Groq key set): ffmpeg to Opus, 32 kbps mono (a 20-minute video is ~5 MB, well under Groq's 25 MB limit), then `whisper-large-v3-turbo` with
    segment timestamps and language detection.
 5. **Describe** (Gemini key set): when the transcript is empty or very short (music-only clip), or the agent passed
    `visual: true` to `start_import`. YouTube goes in by URL; other videos are uploaded through the Files API and
    deleted after the call. The prompt asks for on-screen text, amounts and actions with timestamps. The model is the
    current stable Flash model, set by `GEMINI_MODEL`.
-6. **Frames:** ffmpeg scene detection for suggested timestamps; `get_frames` extracts on demand from the kept video.
+6. **Frames:** suggested timestamps are evenly spaced (3–12). Scene detection was measured at ~0.2× the video's length
+   in CPU time on H.264 (0.5× on AV1), too much for the VPS; the transcript and Gemini's description give exact
+   timestamps. `get_frames` cuts frames on demand from the kept video (~0.3–0.7 s CPU each).
 
 No cookies and no proxy. Every download is anonymous. If a platform asks for a login or rate-limits the server, the job
-fails with `login_required` or `source_rate_limited`. The agent tells the user, who can paste the caption or send the
+fails with `login_required`, `source_rate_limited` or `blocked`. The agent tells the user, who can paste the caption or send the
 video file instead. Failures are logged by platform so a block shows up early.
 
 ### Where it runs
 
 - **`extractor` container**, a second Coolify service from `extractor/` in this repo: Python slim, yt-dlp (updated on
-  every image build), ffmpeg, Playwright Chromium. It has a small internal HTTP API (`POST /run`), is reachable only on
-  the internal network, has no database access and no stored secrets, runs as non-root with a read-only root
-  filesystem, and is limited to 1 CPU and 1 GB RAM. Each job works in its own tmpfs directory. Downloaded files are
-  untrusted data and are never executed.
+  every image build), ffmpeg, Playwright Chromium. It has a small internal HTTP API (`extractor/app.py`: start a job, poll it,
+  fetch its audio/video/thumbnail, cut frames, delete), authenticated with `EXTRACTOR_TOKEN` and reachable only on the
+  internal network. It has no database access and **never sees API keys**. It runs as non-root with a read-only root
+  filesystem, is limited to 1 CPU and 1 GB RAM, and refuses URLs (and redirects, and browser requests) that resolve to
+  private addresses. Downloaded files are untrusted data and are never executed.
 - **The app** owns the queue. An in-process worker claims `queued` jobs (`FOR UPDATE SKIP LOCKED`), one at a time,
-  sends the extractor the URL and that user's keys for this job only, and stores the result. Jobs left `running` after a
+  sends the extractor the URL, then itself calls Groq and Gemini with that user's keys (fetching the audio or video
+  from the extractor), and stores the result. Jobs left `running` after a
   restart are re-queued once, then failed.
 - **Storage:** an `import_jobs` table (id, user, URL, canonical URL, status, stage, result `jsonb`, error code,
-  timestamps). Video, frames and thumbnail live under `imports/<job_id>/` in the images bucket, and a daily sweep
-  deletes jobs and files older than 7 days. Jobs are private to the user who started them.
+  timestamps). Video, audio and thumbnail stay on the extractor's own volume (`/data/jobs/<job_id>/`). An hourly sweep
+  in the app and the extractor's own sweep delete jobs and files older than 7 days. Jobs are private to the user who started them.
 
 ### Credentials: per-user keys in settings
 
@@ -167,4 +177,17 @@ shown in AI Studio. Delete the key in AI Studio to revoke it.
   untested; if it does, Gemini needs a billing account (low cost at this volume) or is turned off for those users.
 - `SECRETS_KEY` must be backed up next to the database dump: without it the stored keys can't be decrypted, and users
   have to enter them again (nothing else is lost).
-- New env: `SECRETS_KEY`, `EXTRACTOR_URL`, `GEMINI_MODEL`. ADR 0012 lists them.
+- New env: `SECRETS_KEY`, `EXTRACTOR_URL`, `EXTRACTOR_TOKEN`, `GEMINI_MODEL` (default `gemini-flash-latest`). ADR 0012
+  lists them.
+- **Measured cost** (extractor capped at 1 CPU / 1 GB on a laptop, 20 Dec 2026; the VPS's ARM cores are slower):
+
+  | Import | Wall | CPU | Peak memory | Downloaded |
+  | --- | --- | --- | --- | --- |
+  | Instagram reel, 34 s | 5.0 s | 2.1 s | 98 MB | 8.3 MB |
+  | Facebook video, 26 s | 5.2 s | 1.9 s | 94 MB | 8.1 MB |
+  | YouTube, 3.5 min | 8.3 s | 3.3 s | 144 MB | 29.5 MB |
+  | Web page, plain fetch | 2–6 s | 0.5–1.3 s | 48–77 MB | 0.6–2.8 MB |
+  | Web page rendered in Chromium | 12 s | 5.8 s | 339 MB | 2.6 MB |
+  | 8 frames | 2 s | 2 s | | |
+
+  The extractor idles at ~60–100 MB. The browser render is the heaviest step, and well inside the 1 GB limit.

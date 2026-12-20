@@ -63,3 +63,10 @@ jobs:
           push: false
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: Extractor image (ADR 0016)
+        uses: docker/build-push-action@v6
+        with:
+          context: extractor
+          push: false
+          cache-from: type=gha,scope=extractor
+          cache-to: type=gha,mode=max,scope=extractor

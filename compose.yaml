@@ -24,19 +24,49 @@ services:
       # Dev-only login, created on first start of an empty database; override in .env.
       ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@example.com}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-password123}
+      # Source import (ADR 0016). Groq/Gemini keys are per user, set on /en/tokens.
+      EXTRACTOR_URL: http://extractor:8080
+      EXTRACTOR_TOKEN: dev-extractor-token-0000
     ports: ["${APP_PORT:-3000}:3000"]
     depends_on:
       db: { condition: service_healthy }
+      extractor: { condition: service_started }
     develop:
       watch:
         - action: sync
           path: .
           target: /app
-          ignore: [node_modules/, build/, .react-router/, recipes/, .git/, test-results/, playwright-report/]
+          ignore:
+            [
+              node_modules/,
+              build/,
+              .react-router/,
+              recipes/,
+              .git/,
+              test-results/,
+              playwright-report/,
+              extractor/,
+            ]
         - action: rebuild
           path: package.json
         - action: rebuild
           path: bun.lock
 
+  # Same limits as production (ADR 0016): no published port, read-only root, 1 CPU, 1 GB.
+  extractor:
+    build: { context: extractor }
+    environment:
+      EXTRACTOR_TOKEN: dev-extractor-token-0000
+    read_only: true
+    tmpfs: ["/tmp:uid=10001"]
+    volumes: [extractor:/data]
+    cpus: 1
+    mem_limit: 1g
+    develop:
+      watch:
+        - action: rebuild
+          path: extractor
+
 volumes:
   db:
+  extractor:

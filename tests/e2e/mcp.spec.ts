@@ -93,6 +93,51 @@ test.describe("MCP", () => {
     await expect(page.getByRole("tabpanel")).toContainText("Developer mode");
   });
 
+  test("import keys: save, check, remove; import tools need the extractor", async ({ page, baseURL }) => {
+    await login(page, "/en");
+    await page.goto("/en/tokens");
+    const groq = page.getByTestId("key-groq");
+    await expect(groq).toContainText("Groq API key");
+    await expect(page.getByText("The import service isn't running")).toBeVisible();
+
+    await groq.getByText("How to get a key").click();
+    await expect(groq.getByRole("link", { name: "console.groq.com/keys" })).toBeVisible();
+
+    await groq.getByLabel("Groq API key").fill("not a key");
+    await groq.getByRole("button", { name: "Save" }).click();
+    await expect(groq.getByRole("alert")).toContainText("doesn't look like an API key");
+
+    await groq.getByLabel("Groq API key").fill("gsk_e2eTestKeyValue0000abcd");
+    await groq.getByRole("button", { name: "Save" }).click();
+    await expect(groq).toContainText("ends in …abcd");
+    await expect(groq.getByRole("status")).toContainText("Couldn't reach the service");
+    await expect(page.locator("input[name=value]").first()).toHaveValue("");
+    expect(await page.content()).not.toContain("gsk_e2eTestKeyValue0000abcd");
+
+    await groq.getByRole("button", { name: "Check" }).click();
+    await expect(groq.getByRole("status")).toContainText("Couldn't reach the service");
+    await groq.getByRole("button", { name: "Remove" }).click();
+    await expect(groq).not.toContainText("ends in");
+
+    await page.getByPlaceholder(/Name/).fill("import agent");
+    await page.getByRole("button", { name: "Create token" }).click();
+    const token = await page.locator("input[readonly]").inputValue();
+    const { body } = await mcp(baseURL!, "/mcp/editor", "tools/list", {}, token);
+    const names = ((body.result?.tools ?? []) as { name: string }[]).map((t) => t.name);
+    expect(names).toEqual(
+      expect.arrayContaining(["start_import", "get_import", "get_frames", "save_import_image"]),
+    );
+    const started = await callTool(
+      baseURL!,
+      "/mcp/editor",
+      "start_import",
+      { url: "https://www.instagram.com/reel/ABC/" },
+      token,
+    );
+    expect(started.isError).toBe(true);
+    expect(started.text).toContain("import service is not running");
+  });
+
   test("API token: create, publish and find a recipe", async ({ page, baseURL }) => {
     await login(page, "/en");
     await page.goto("/en/tokens");

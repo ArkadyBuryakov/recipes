@@ -10,7 +10,7 @@ export async function resetDb() {
   migrated ??= runMigrations(db);
   await migrated;
   await db.execute(
-    sql`truncate recipes, recipe_revisions, images, access_links, push_timers, seeds, "user", apikey restart identity cascade`,
+    sql`truncate recipes, recipe_revisions, images, access_links, push_timers, seeds, user_secrets, import_jobs, "user", apikey restart identity cascade`,
   );
 }
 

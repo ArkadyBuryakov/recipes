@@ -1,17 +1,20 @@
 import { sql } from "drizzle-orm";
 import {
   bigint,
+  boolean,
   customType,
   index,
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 import type { RecipeData } from "../../shared/recipe";
+import type { ImportResult } from "../imports/types";
 import { user } from "./auth-schema";
 
 export * from "./auth-schema";
@@ -128,3 +131,54 @@ export const seeds = pgTable("seeds", {
   name: text("name").primaryKey(),
   appliedAt: tstz("applied_at").notNull().defaultNow(),
 });
+
+/** Per-user API keys for source import (ADR 0016), AES-256-GCM with SECRETS_KEY. */
+export const userSecrets = pgTable(
+  "user_secrets",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: ["groq", "gemini"] }).notNull(),
+    ciphertext: text("ciphertext").notNull(),
+    iv: text("iv").notNull(),
+    last4: text("last4").notNull(),
+    lastCheck: text("last_check"),
+    lastCheckAt: tstz("last_check_at"),
+    lastUsedAt: tstz("last_used_at"),
+    lastError: text("last_error"),
+    createdAt: tstz("created_at").notNull().defaultNow(),
+    updatedAt: tstz("updated_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.kind] })],
+);
+
+export type ImportStatus = "queued" | "running" | "done" | "failed";
+
+/** Source import jobs (ADR 0016): private to the user who started them, swept after 7 days. */
+export const importJobs = pgTable(
+  "import_jobs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    url: text("url").notNull(),
+    canonicalUrl: text("canonical_url").notNull(),
+    platform: text("platform"),
+    visual: boolean("visual").notNull().default(false),
+    status: text("status").$type<ImportStatus>().notNull().default("queued"),
+    stage: text("stage"),
+    result: jsonb("result").$type<ImportResult>(),
+    errorCode: text("error_code"),
+    errorMessage: text("error_message"),
+    attempts: integer("attempts").notNull().default(0),
+    createdAt: tstz("created_at").notNull().defaultNow(),
+    startedAt: tstz("started_at"),
+    finishedAt: tstz("finished_at"),
+  },
+  (t) => [
+    index("import_jobs_user_url_idx").on(t.userId, t.canonicalUrl, t.createdAt),
+    index("import_jobs_status_idx").on(t.status, t.createdAt),
+  ],
+);

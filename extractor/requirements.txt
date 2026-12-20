@@ -1,0 +1,4 @@
+# yt-dlp is deliberately unpinned: platforms change often, so every image build takes the latest release (ADR 0016).
+yt-dlp[default]
+playwright>=1.49,<2
+trafilatura>=2.0,<3

@@ -87,4 +87,5 @@ export async function init() {
   if (seeded) console.log(`seeded ${seeded} recipes`);
   if (await bootstrapAdmin(db)) console.log("created admin account from ADMIN_EMAIL");
   services.push.start();
+  services.imports.run();
 }

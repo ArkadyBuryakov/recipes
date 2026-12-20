@@ -2,6 +2,7 @@ import { auth } from "@server/auth";
 import { useState } from "react";
 import { Form, useActionData } from "react-router";
 import { AgentSetup } from "~/components/agent-setup";
+import { ImportKeys, type KeyActionResult } from "~/components/import-keys";
 import { requireEditor } from "~/lib/ctx.server";
 import { useLang, useT } from "~/lib/i18n";
 import type { Route } from "./+types/tokens";
@@ -29,18 +30,45 @@ export async function loader({ context, request }: Route.LoaderArgs) {
     lastRequest: k.lastRequest ? new Date(k.lastRequest as string).toISOString() : null,
     enabled: k.enabled !== false,
   }));
-  return { keys, origin: ctx.publicUrl };
+  const { secrets, imports } = ctx.services;
+  return {
+    keys,
+    origin: ctx.publicUrl,
+    importKeys: await secrets.status(ctx.principal.user.id),
+    secretsAvailable: secrets.available,
+    extractor: imports.available,
+  };
 }
 
 export async function action({ context, request }: Route.ActionArgs) {
-  requireEditor(context, request);
+  const ctx = requireEditor(context, request);
   const form = await request.formData();
-  if (form.get("intent") === "create") {
+  const intent = String(form.get("intent") ?? "");
+  if (intent.startsWith("key-")) {
+    const kind = form.get("kind") === "gemini" ? "gemini" : "groq";
+    const userId = ctx.principal.user.id;
+    const { secrets } = ctx.services;
+    const { DomainError } = await import("@server/errors");
+    try {
+      if (intent === "key-remove") await secrets.remove(userId, kind);
+      else if (intent === "key-check")
+        return { keyResult: { kind, check: (await secrets.check(userId, kind)) ?? undefined } };
+      else
+        return {
+          keyResult: { kind, check: await secrets.set(userId, kind, String(form.get("value") ?? "")) },
+        };
+    } catch (e) {
+      if (e instanceof DomainError) return { keyResult: { kind, error: e.message } };
+      throw e;
+    }
+    return { keyResult: { kind } };
+  }
+  if (intent === "create") {
     const created = await auth.api.createApiKey({
       headers: request.headers,
       body: { name: String(form.get("name") ?? "").trim() || "agent" },
     });
-    return { key: created.key };
+    return { key: created.key as string };
   }
   await auth.api.deleteApiKey({ headers: request.headers, body: { keyId: String(form.get("id")) } });
   return null;
@@ -137,6 +165,14 @@ export default function Tokens({ loaderData }: Route.ComponentProps) {
           </button>
         </Form>
       ))}
+
+      <ImportKeys
+        lang={lang}
+        statuses={loaderData.importKeys}
+        available={loaderData.secretsAvailable}
+        extractor={loaderData.extractor}
+        result={result && "keyResult" in result ? (result.keyResult as KeyActionResult) : undefined}
+      />
     </main>
   );
 }
