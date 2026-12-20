@@ -39,6 +39,7 @@ Any MCP-capable agent should be able to read without auth, and read + write with
 | `upload_image({ url } \| { base64, mimeType })` | editor | returns `imageKey`. Max 10 MB, re-encoded to WebP. |
 
 - **Dropped:** `import_from_url` (the agent fetches and structures pages itself) and `add_cooking_note` (no cooking log).
+  ADR 0016 brings back server-side *fetching* as `start_import` / `get_import` / `get_frames`; structuring stays with the agent.
 - Write-tool descriptions state the allowed units and the token syntax inline, so agents don't need a separate call.
 
 ## Consequences

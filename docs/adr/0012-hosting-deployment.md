@@ -23,6 +23,7 @@ Hetzner CAX11 (ARM64) runs Coolify. The setup is the same as `apply-crm.buryakov
   | Auth | `BETTER_AUTH_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` |
   | Images | `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` |
   | Push | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` |
+  | Import (0016) | `SECRETS_KEY` (back it up with the DB dump), `EXTRACTOR_URL`, `GEMINI_MODEL` |
 
 ## Consequences
 
